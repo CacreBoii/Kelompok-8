@@ -86,3 +86,79 @@ static const Pertanyaan bank[JML_SOAL] = {
 /* Data responden (array of struct) */
 static Responden db[MAX_RESPONDEN];
 static int jml = 0;
+
+/* ---------- UTILITAS TAMPILAN ---------- */
+
+/* Membaca ukuran jendela konsol yang sebenarnya */
+static void ukur_layar(void) {
+#ifdef _WIN32
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (GetConsoleScreenBufferInfo(h, &info)) {
+        LEBAR = info.srWindow.Right - info.srWindow.Left + 1;
+        TINGGI_LAYAR = info.srWindow.Bottom - info.srWindow.Top + 1;
+        if (LEBAR < 40) LEBAR = 40;
+        if (TINGGI_LAYAR < 15) TINGGI_LAYAR = 15;
+        return;
+    }
+#endif
+    LEBAR = 80;
+    TINGGI_LAYAR = 25;
+}
+
+static void bersihkan_layar(void) {
+    ukur_layar();   /* ukuran diperbarui setiap kali layar dibersihkan */
+#ifdef _WIN32
+    system("cls");
+#else
+    system("clear");
+#endif
+}
+
+static void baca_baris(char *buf, size_t n) {
+    if (fgets(buf, (int)n, stdin))
+        buf[strcspn(buf, "\n")] = '\0';
+    else
+        buf[0] = '\0';
+}
+
+static int baca_int(const char *prompt, int min, int max) {
+    char buf[64];
+    int v;
+    for (;;) {
+        printf("%s", prompt);
+        baca_baris(buf, sizeof buf);
+        if (sscanf(buf, "%d", &v) == 1 && v >= min && v <= max)
+            return v;
+        printf("  Input tidak valid, masukkan angka %d sampai %d.\n", min, max);
+    }
+}
+
+static void garis(char c) {
+    for (int i = 0; i < LEBAR; i++) putchar(c);
+    putchar('\n');
+}
+
+/* Mencetak teks di tengah lebar layar secara horizontal */
+static void cetak_tengah(const char *s) {
+    int pad = ((int)LEBAR - (int)strlen(s)) / 2;
+    if (pad < 0) pad = 0;
+    printf("%*s%s\n", pad, "", s);
+}
+
+/* Mencetak baris kosong agar konten berada di tengah layar secara vertikal */
+static void spasi_atas(int jumlah_baris_konten) {
+    int atas = (TINGGI_LAYAR - jumlah_baris_konten) / 2;
+    for (int i = 0; i < atas; i++) putchar('\n');
+}
+
+/* Menunggu input 0 untuk kembali ke menu sebelumnya */
+static void jeda(void) {
+    char b[16];
+    for (;;) {
+        printf("\nKetik 0 lalu Enter untuk kembali: ");
+        baca_baris(b, sizeof b);
+        if (strcmp(b, "0") == 0) return;
+        printf("Input tidak valid. Ketik 0 untuk kembali.\n");
+    }
+}
