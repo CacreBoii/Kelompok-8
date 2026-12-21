@@ -320,3 +320,191 @@ static void tambah_responden(void) {
         printf("Data berhasil disimpan dengan ID %d.\n", r.id);
     jeda();
 }
+/ ---------- READ: menampilkan data ---------- /
+
+static void tampilkan_detail(const Responden *r) {
+    char buf[128];
+    int lines = 22;
+
+    bersihkan_layar();
+    spasi_atas(lines);
+    cetak_tengah("== HASIL KUESIONER SKALA WELAS DIRI ==");
+    garis('-');
+
+    snprintf(buf, sizeof buf, "ID: %d", r->id);           cetak_tengah(buf);
+    snprintf(buf, sizeof buf, "Nama: %s", r->nama);       cetak_tengah(buf);
+    putchar('\n');
+    cetak_tengah("Skor per Subskala (mean 1-5)");
+    for (int k = 0; k < JML_SUBSKALA; k++) {
+        snprintf(buf, sizeof buf, "%-22s : %.2f%s", NAMA_SUBSKALA[k],
+                 r->skor_sub[k], NEGATIF(k) ? "  (negatif)" : "");
+        cetak_tengah(buf);
+    }
+    putchar('\n');
+    snprintf(buf, sizeof buf, "SKOR TOTAL WELAS DIRI : %.2f", r->skor_total);
+    cetak_tengah(buf);
+    snprintf(buf, sizeof buf, "KATEGORI             : %s", kategori(r->skor_total));
+    cetak_tengah(buf);
+    garis('-');
+}
+/* ---------- READ: menampilkan data ---------- */
+
+static void tampilkan_detail(const Responden *r) {
+    char buf[128];
+    int lines = 22;
+
+    bersihkan_layar();
+    spasi_atas(lines);
+    cetak_tengah("== HASIL KUESIONER SKALA WELAS DIRI ==");
+    garis('-');
+
+    snprintf(buf, sizeof buf, "ID: %d", r->id);           cetak_tengah(buf);
+    snprintf(buf, sizeof buf, "Nama: %s", r->nama);       cetak_tengah(buf);
+    putchar('\n');
+    cetak_tengah("Skor per Subskala (mean 1-5)");
+    for (int k = 0; k < JML_SUBSKALA; k++) {
+        snprintf(buf, sizeof buf, "%-22s : %.2f%s", NAMA_SUBSKALA[k],
+                 r->skor_sub[k], NEGATIF(k) ? "  (negatif)" : "");
+        cetak_tengah(buf);
+    }
+    putchar('\n');
+    snprintf(buf, sizeof buf, "SKOR TOTAL WELAS DIRI : %.2f", r->skor_total);
+    cetak_tengah(buf);
+    snprintf(buf, sizeof buf, "KATEGORI             : %s", kategori(r->skor_total));
+    cetak_tengah(buf);
+    garis('-');
+}
+
+static void tampilkan_tabel(const Responden *list, int n) {
+    int pad = ((int)LEBAR - 62) / 2;
+    if (pad < 0) pad = 0;
+
+    printf("%*s%-4s %-5s %-25s %-8s %-8s\n", pad, "",
+           "No", "ID", "Nama", "Total", "Kategori");
+    printf("%*s", pad, "");
+    for (int i = 0; i < 58; i++) putchar('-');
+    putchar('\n');
+
+    for (int i = 0; i < n; i++) {
+        printf("%*s%-4d %-5d %-25.25s %-8.2f %-8s\n", pad, "",
+               i + 1, list[i].id, list[i].nama,
+               list[i].skor_total, kategori(list[i].skor_total));
+    }
+}
+
+static void lihat_semua(void) {
+    bersihkan_layar();
+    if (jml == 0) {
+        spasi_atas(3);
+        cetak_tengah("Belum ada data responden.");
+    } else {
+        spasi_atas(jml + 6 > TINGGI_LAYAR ? 2 : jml + 6);
+        cetak_tengah("== DAFTAR SEMUA RESPONDEN ==");
+        putchar('\n');
+        tampilkan_tabel(db, jml);
+    }
+    jeda();
+}
+
+static void lihat_detail(void) {
+    int id = baca_int("Masukkan ID responden: ", 1, 999999);
+    Responden *p = cari_id(id);
+    if (!p) {
+        printf("Responden dengan ID %d tidak ditemukan.\n", id);
+    } else {
+        tampilkan_detail(p);
+    }
+    jeda();
+}
+
+static void lihat_pertanyaan(void) {
+    bersihkan_layar();
+    cetak_tengah("== DAFTAR 26 PERTANYAAN ==");
+    garis('-');
+    for (int i = 0; i < JML_SOAL; i++) {
+        printf("%2d. %s\n", i + 1, bank[i].teks);
+        printf("    [Subskala: %s%s]\n", NAMA_SUBSKALA[bank[i].subskala],
+               NEGATIF(bank[i].subskala) ? ", negatif" : "");
+    }
+    jeda();
+}
+
+/* ---------- SORT ---------- */
+
+static void urutkan_data(void) {
+    if (jml == 0) { printf("Belum ada data.\n"); jeda(); return; }
+
+    printf("\nUrutkan berdasarkan:\n");
+    printf("  1. Total skor (tertinggi ke terendah)\n");
+    printf("  2. Nama (A-Z)\n");
+    printf("  3. ID\n");
+    int pilih = baca_int("Pilihan: ", 1, 3);
+
+    if (pilih == 1)      qsort(db, (size_t)jml, sizeof(Responden), cmp_total);
+    else if (pilih == 2) qsort(db, (size_t)jml, sizeof(Responden), cmp_nama);
+    else                 qsort(db, (size_t)jml, sizeof(Responden), cmp_id);
+
+    simpan_file();
+    lihat_semua();
+}
+
+/* ---------- SEARCH ---------- */
+
+static void cari_data(void) {
+    printf("\nCari berdasarkan:\n");
+    printf("  1. ID (exact match, bsearch)\n");
+    printf("  2. Nama (sebagian)\n");
+    int pilih = baca_int("Pilihan: ", 1, 2);
+
+    if (pilih == 1) {
+        lihat_detail();
+        return;
+    }
+
+    char key[NAMA_LEN];
+    printf("Kata kunci nama: ");
+    baca_baris(key, sizeof key);
+
+    int ketemu = 0;
+    bersihkan_layar();
+    cetak_tengah("== HASIL PENCARIAN ==");
+    putchar('\n');
+    for (int i = 0; i < jml; i++) {
+        if (mengandung_ci(db[i].nama, key)) {
+            if (!ketemu) tampilkan_tabel(&db[i], 0); /* header */
+            Responden tmp = db[i];
+            tampilkan_tabel(&tmp, 1);
+            ketemu++;
+        }
+    }
+    
+/* ---------- READ: menampilkan data ---------- */
+
+static void tampilkan_detail(const Responden *r) {
+    char buf[128];
+    int lines = 22;
+
+    bersihkan_layar();
+    spasi_atas(lines);
+    cetak_tengah("== HASIL KUESIONER SKALA WELAS DIRI ==");
+    garis('-');
+    
+snprintf(buf, sizeof buf, "ID: %d", r->id);          
+    cetak_tengah(buf);
+    snprintf(buf, sizeof buf, "Nama: %s", r->nama);       cetak_tengah(buf);
+    putchar('\n');
+    cetak_tengah("Skor per Subskala (mean 1-5)");
+    for (int k = 0; k < JML_SUBSKALA; k++) {
+        snprintf(buf, sizeof buf, "%-22s : %.2f%s", NAMA_SUBSKALA[k],
+                 r->skor_sub[k], NEGATIF(k) ? "  (negatif)" :
+            "");
+        cetak_tengah(buf);
+    }
+    putchar('\n');
+    snprintf(buf, sizeof buf, "SKOR TOTAL WELAS DIRI : %.2f", r->skor_total);
+    cetak_tengah(buf);
+    snprintf(buf, sizeof buf, "KATEGORI             : %s", kategori(r->skor_total));
+    cetak_tengah(buf);
+    garis('-');
+}
+    static void tampilkan_tabel(const Responden *list
