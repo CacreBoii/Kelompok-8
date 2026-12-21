@@ -14,6 +14,8 @@
 static int LEBAR = 80;         
 static int TINGGI_LAYAR = 25;  
 #define NAMA_FILE      "data_welas_diri.dat"
+#define MERAH "\033[1;31m"
+#define RESET "\033[0m"
 
 /* Indeks subskala */
 enum { KASIH, HAKIM, KEMANUSIAAN, ISOLASI, KEWAWASAN, OVERIDENT };
@@ -133,6 +135,28 @@ static int baca_int(const char *prompt, int min, int max) {
         printf("  Input tidak valid, masukkan angka %d sampai %d.\n", min, max);
     }
 }
+
+ /* Membaca jawaban 0-5. Jika salah, pesan merah muncul di baris bawah
+   dan kursor kembali ke baris "Jawaban:" yang sama tanpa menulis ulang soal. */
+static int baca_jawaban(int min, int max) {
+    char buf[64];
+    int v;
+    int ada_error = 0;
+
+    printf("    Jawaban: ");
+    for (;;) {
+        baca_baris(buf, sizeof buf);   /* kursor sekarang berada di baris bawah */
+        if (sscanf(buf, "%d", &v) == 1 && v >= min && v <= max) {
+            if (ada_error) printf("\r\033[2K");   /* hapus pesan error */
+            return v;
+        }
+        /* tulis pesan merah di baris bawah, lalu naik 2 baris ke "Jawaban:" */
+        printf("\r\033[2K" MERAH "  Input tidak valid, masukkan angka %d sampai %d." RESET "\n", min, max);
+        printf("\033[2A\r\033[2K    Jawaban: ");
+        ada_error = 1;
+    }
+}
+
 
 static void garis(char c) {
     for (int i = 0; i < LEBAR; i++) putchar(c);
@@ -279,11 +303,35 @@ static int isi_jawaban(Responden *r) {
         printf("    1=%s | 2=%s | 3=%s | 4=%s | 5=%s\n",
                LABEL_SKALA[1], LABEL_SKALA[2], LABEL_SKALA[3],
                LABEL_SKALA[4], LABEL_SKALA[5]);
-        r->jawaban[i] = baca_int("    Jawaban: ", 0, 5);
+        r->jawaban[i] = baca_jawaban(0, 5);
         if (r->jawaban[i] == 0) return 0;
         printf("\n");
     }
     return 1;
+}
+/* Halaman setelah kuesioner selesai: 1. Lihat hasil, 2. Exit */
+static void halaman_selesai(int idx, int ok) {
+    char buf[128];
+    for (;;) {
+        bersihkan_layar();
+        spasi_atas(10);
+        cetak_tengah("== KUESIONER SELESAI ==");
+        garis('-');
+        snprintf(buf, sizeof buf, "Responden: %s (ID %d)", db[idx].nama, db[idx].id);
+        cetak_tengah(buf);
+        if (ok) cetak_tengah("Data berhasil disimpan.");
+        else    cetak_tengah("Peringatan: data gagal disimpan ke file.");
+        putchar('\n');
+        cetak_tengah("1. Lihat hasil");
+        cetak_tengah("2. Exit");
+        putchar('\n');
+
+        int pilih = baca_int("Pilihan: ", 1, 2);
+        if (pilih == 2) { simpan_file(); printf("Terima kasih telah mengisi kuesioner.\n"); exit(0); }
+
+        tampilkan_detail(&db[idx]);   /* membersihkan layar dan menampilkan skor */
+        jeda();                       /* ketik 0 untuk kembali ke halaman ini */
+    }
 }
 
 static void tambah_responden(void) {
@@ -316,37 +364,12 @@ static void tambah_responden(void) {
     hitung_skor(&r);
 
     db[jml++] = r;
-    if (simpan_file())
-        printf("Data berhasil disimpan dengan ID %d.\n", r.id);
-    jeda();
+    int idx = jml - 1;
+    int ok = simpan_file();
+
+    halaman_selesai(idx, ok);
 }
-/ ---------- READ: menampilkan data ---------- /
 
-static void tampilkan_detail(const Responden *r) {
-    char buf[128];
-    int lines = 22;
-
-    bersihkan_layar();
-    spasi_atas(lines);
-    cetak_tengah("== HASIL KUESIONER SKALA WELAS DIRI ==");
-    garis('-');
-
-    snprintf(buf, sizeof buf, "ID: %d", r->id);           cetak_tengah(buf);
-    snprintf(buf, sizeof buf, "Nama: %s", r->nama);       cetak_tengah(buf);
-    putchar('\n');
-    cetak_tengah("Skor per Subskala (mean 1-5)");
-    for (int k = 0; k < JML_SUBSKALA; k++) {
-        snprintf(buf, sizeof buf, "%-22s : %.2f%s", NAMA_SUBSKALA[k],
-                 r->skor_sub[k], NEGATIF(k) ? "  (negatif)" : "");
-        cetak_tengah(buf);
-    }
-    putchar('\n');
-    snprintf(buf, sizeof buf, "SKOR TOTAL WELAS DIRI : %.2f", r->skor_total);
-    cetak_tengah(buf);
-    snprintf(buf, sizeof buf, "KATEGORI             : %s", kategori(r->skor_total));
-    cetak_tengah(buf);
-    garis('-');
-}
 /* ---------- READ: menampilkan data ---------- */
 
 static void tampilkan_detail(const Responden *r) {
@@ -478,33 +501,81 @@ static void cari_data(void) {
         }
     }
     
-/* ---------- READ: menampilkan data ---------- */
 
-static void tampilkan_detail(const Responden *r) {
-    char buf[128];
-    int lines = 22;
+/* ---------- DELETE ---------- */
 
-    bersihkan_layar();
-    spasi_atas(lines);
-    cetak_tengah("== HASIL KUESIONER SKALA WELAS DIRI ==");
-    garis('-');
-    
-snprintf(buf, sizeof buf, "ID: %d", r->id);          
-    cetak_tengah(buf);
-    snprintf(buf, sizeof buf, "Nama: %s", r->nama);       cetak_tengah(buf);
-    putchar('\n');
-    cetak_tengah("Skor per Subskala (mean 1-5)");
-    for (int k = 0; k < JML_SUBSKALA; k++) {
-        snprintf(buf, sizeof buf, "%-22s : %.2f%s", NAMA_SUBSKALA[k],
-                 r->skor_sub[k], NEGATIF(k) ? "  (negatif)" :
-            "");
-        cetak_tengah(buf);
+static void hapus_data(void) {
+    int id = baca_int("ID responden yang akan dihapus: ", 1, 999999);
+    Responden *p = cari_id(id);
+    if (!p) { printf("ID %d tidak ditemukan.\n", id); jeda(); return; }
+
+    int idx = (int)(p - db);
+    printf("Yakin menghapus '%s' (ID %d)? (y/n): ", db[idx].nama, id);
+    char c[8];
+    baca_baris(c, sizeof c);
+    if (c[0] == 'y' || c[0] == 'Y') {
+        memmove(&db[idx], &db[idx + 1], sizeof(Responden) * (size_t)(jml - idx - 1));
+        jml--;
+        if (simpan_file()) printf("Data berhasil dihapus.\n");
+    } else {
+        printf("Penghapusan dibatalkan.\n");
     }
-    putchar('\n');
-    snprintf(buf, sizeof buf, "SKOR TOTAL WELAS DIRI : %.2f", r->skor_total);
-    cetak_tengah(buf);
-    snprintf(buf, sizeof buf, "KATEGORI             : %s", kategori(r->skor_total));
-    cetak_tengah(buf);
-    garis('-');
+    jeda();
 }
-    static void tampilkan_tabel(const Responden *list
+
+   
+/* ---------- MENU UTAMA ---------- */
+
+static void tampilkan_menu(void) {
+    bersihkan_layar();
+    spasi_atas(16);
+    cetak_tengah("=====================================");
+    cetak_tengah("   SKALA WELAS DIRI (SELF-COMPASSION)");
+    cetak_tengah("=====================================");
+    putchar('\n');
+    cetak_tengah("1. Isi kuesioner baru        (Create)");
+    cetak_tengah("2. Lihat semua responden     (Read)");
+    cetak_tengah("3. Lihat detail responden    (Read)");
+    cetak_tengah("4. Urutkan data              (Sort)");
+    cetak_tengah("5. Cari responden            (Search)");
+    cetak_tengah("6. Ubah data                 (Update)");
+    cetak_tengah("7. Hapus data                (Delete)");
+    cetak_tengah("8. Lihat daftar 26 pertanyaan");
+    cetak_tengah("0. Keluar");
+    putchar('\n');
+}
+
+ static void aktifkan_warna(void) {
+#ifdef _WIN32
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode;
+    if (GetConsoleMode(h, &mode))
+        SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+#endif
+}
+    
+int main(void) {
+    aktifkan_warna();
+    muat_file();
+    /* ... sisanya tetap ... */
+    for (;;) {
+        tampilkan_menu();
+        int pilih = baca_int("Pilihan: ", 0, 8);
+        switch (pilih) {
+            case 1: tambah_responden(); break;
+            case 2: lihat_semua();      break;
+            case 3: lihat_detail();     break;
+            case 4: urutkan_data();     break;
+            case 5: cari_data();        break;
+            case 6: ubah_data();        break;
+            case 7: hapus_data();       break;
+            case 8: lihat_pertanyaan(); break;
+            case 0:
+                simpan_file();
+                printf("Terima kasih telah mengisi kuesioner.\n");
+                return 0;
+        }
+    }
+}
+
+   
