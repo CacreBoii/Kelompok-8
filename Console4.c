@@ -61,6 +61,7 @@ typedef struct {
     char   telepon[16];
     char   nim[16];
     int    umur;
+    char   jenis_kelamin[12];  /* "Laki-laki" atau "Perempuan" */
     char   kota[NAMA_LEN];
     int    jawaban[JML_SOAL];
     double skor_sub[JML_SUBSKALA];
@@ -497,6 +498,27 @@ static void baca_nim(char *buf, size_t n) {
     }
 }
 
+/*
+ * baca_jenis_kelamin()
+ * Meminta jenis kelamin dengan pilihan angka: 1 untuk Laki-laki, 2 untuk Perempuan.
+ * Jika input salah, peringatan merah muncul dan prompt diulang.
+ * Tampilan:
+ *   Jenis kelamin:
+ *     1. Laki-laki
+ *     2. Perempuan
+ *   Pilihan: 3
+ *     Input tidak valid: pilih 1 atau 2.
+ *   Pilihan:
+ */
+static void baca_jenis_kelamin(char *buf, size_t n) {
+    printf("Jenis kelamin:\n");
+    printf("  1. Laki-laki\n");
+    printf("  2. Perempuan\n");
+    int pilih = baca_int("Pilihan: ", 1, 2);
+    strncpy(buf, pilih == 1 ? "Laki-laki" : "Perempuan", n - 1);
+    buf[n - 1] = '\0';
+}
+
 static void tambah_responden(void) {
     Responden r;
     char nama[NAMA_LEN];
@@ -518,7 +540,7 @@ static void tambah_responden(void) {
     memset(&r, 0, sizeof r);
     r.id = max_id() + 1;
     strcpy(r.nama, nama);
-        strcpy(r.owner, user_aktif);
+    strcpy(r.owner, user_aktif);
 
     /* Data diri */
     putchar('\n');
@@ -526,6 +548,7 @@ static void tambah_responden(void) {
     baca_telepon(r.telepon, sizeof r.telepon);
     baca_nim(r.nim, sizeof r.nim);
     r.umur = baca_int("Umur: ", 1, 120);
+    baca_jenis_kelamin(r.jenis_kelamin, sizeof r.jenis_kelamin);
     baca_kota(r.kota, sizeof r.kota);
 
     /* Kuesioner */
