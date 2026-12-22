@@ -21,6 +21,7 @@ static int TINGGI_LAYAR = 25;  /* tinggi konsol, diisi otomatis */
 #define USER_ADMIN     "Staff.Welas.Diri"
 #define PASS_ADMIN     "WelasAsih"
 #define PASS_LEN       6
+#define NAMA_FILE_CATATAN "catatan_welas_diri.txt"
 
 /* Indeks subskala */
 enum { KASIH, HAKIM, KEMANUSIAAN, ISOLASI, KEWAWASAN, OVERIDENT };
@@ -519,6 +520,39 @@ static void baca_jenis_kelamin(char *buf, size_t n) {
     buf[n - 1] = '\0';
 }
 
+/*
+ * tulis_catatan()
+ * Menambahkan satu blok catatan hasil kuesioner ke file teks NAMA_FILE_CATATAN.
+ * File dibuka mode "a" (append), jadi catatan lama tidak hilang.
+ * Tampilan: tidak ada output di layar; admin bisa membuka file txt untuk melihatnya.
+ */
+
+static int tulis_catatan(const Responden *r) {
+    FILE *f = fopen(NAMA_FILE_CATATAN, "a");
+    if (!f) return 0;
+
+    fprintf(f, "==================================================\n");
+    fprintf(f, "ID               : %d\n", r->id);
+    fprintf(f, "Nama             : %s\n", r->nama);
+    fprintf(f, "Pengisi (akun)   : %s\n", r->owner);
+    fprintf(f, "Tanggal lahir    : %s\n", r->tgl_lahir);
+    fprintf(f, "No. telepon      : %s\n", r->telepon);
+    fprintf(f, "NIM              : %s\n", r->nim[0] ? r->nim : "-");
+    fprintf(f, "Umur             : %d\n", r->umur);
+    fprintf(f, "Jenis kelamin    : %s\n", r->jenis_kelamin);
+    fprintf(f, "Kota asal        : %s\n", r->kota);
+    fprintf(f, "--------------------------------------------------\n");
+    fprintf(f, "Skor per subskala (mean 1-5):\n");
+    for (int k = 0; k < JML_SUBSKALA; k++)
+        fprintf(f, "  %-22s : %.2f%s\n", NAMA_SUBSKALA[k],
+                r->skor_sub[k], NEGATIF(k) ? "  (negatif)" : "");
+    fprintf(f, "Skor total       : %.2f\n", r->skor_total);
+    fprintf(f, "Kategori         : %s\n", kategori(r->skor_total));
+    fprintf(f, "==================================================\n\n");
+
+    fclose(f);
+    return 1;
+}
 static void tambah_responden(void) {
     Responden r;
     char nama[NAMA_LEN];
@@ -540,7 +574,7 @@ static void tambah_responden(void) {
     memset(&r, 0, sizeof r);
     r.id = max_id() + 1;
     strcpy(r.nama, nama);
-    strcpy(r.owner, user_aktif);
+        strcpy(r.owner, user_aktif);
 
     /* Data diri */
     putchar('\n');
@@ -550,6 +584,7 @@ static void tambah_responden(void) {
     r.umur = baca_int("Umur: ", 1, 120);
     baca_jenis_kelamin(r.jenis_kelamin, sizeof r.jenis_kelamin);
     baca_kota(r.kota, sizeof r.kota);
+    
 
     /* Kuesioner */
     if (!isi_jawaban(&r)) {
@@ -562,6 +597,7 @@ static void tambah_responden(void) {
     db[jml++] = r;
     int idx = jml - 1;
     int ok = simpan_file();
+    if (ok) tulis_catatan(&db[idx]);
 
     halaman_selesai(idx, ok);
 }
