@@ -16,6 +16,11 @@ static int TINGGI_LAYAR = 25;  /* tinggi konsol, diisi otomatis */
 #define NAMA_FILE      "data_welas_diri.dat"
 #define MERAH "\033[1;31m"
 #define RESET "\033[0m"
+#define MAX_AKUN       200
+#define NAMA_FILE_AKUN "data_akun.dat"
+#define USER_ADMIN     "Staff.Welas.Diri"
+#define PASS_ADMIN     "WelasAsih"
+#define PASS_LEN       6
 
 /* Indeks subskala */
 enum { KASIH, HAKIM, KEMANUSIAAN, ISOLASI, KEWAWASAN, OVERIDENT };
@@ -51,12 +56,28 @@ typedef struct {
 typedef struct {
     int    id;
     char   nama[NAMA_LEN];
-    int    jawaban[JML_SOAL];         
-    double skor_sub[JML_SUBSKALA];    
-    double skor_total;                
+    char   owner[NAMA_LEN];    /* username pengisi (atau Staff.Welas.Diri) */
+    char   tgl_lahir[12];
+    char   telepon[16];
+    char   nim[16];
+    int    umur;
+    char   kota[NAMA_LEN];
+    int    jawaban[JML_SOAL];
+    double skor_sub[JML_SUBSKALA];
+    double skor_total;
 } Responden;
 
-/* Bank 26 pertanyaan (array of struct), sesuai urutan file */
+typedef struct {
+    char username[NAMA_LEN];
+    char password[16];
+} Akun;
+
+static Akun akun[MAX_AKUN];
+static int  jml_akun = 0;
+static char user_aktif[NAMA_LEN] = "";   /* username yang sedang login */
+
+/* Bank 26 pertanyaan (array of struct),*/
+
 static const Pertanyaan bank[JML_SOAL] = {
     { "Saya tidak menerima dan menghakimi kelemahan dan kekurangan saya", HAKIM },
     { "Ketika saya sedang terpuruk, saya cenderung terobsesi dan terus terpaku pada segala hal yang salah", OVERIDENT },
@@ -335,6 +356,147 @@ static void halaman_selesai(int idx, int ok) {
     }
 }
 
+/*
+ * peringatan()
+ * Mencetak pesan error berwarna merah.
+ * Tampilan:  Input tidak valid: <pesan>   (merah)
+ */
+static void peringatan(const char *msg) {
+    printf(MERAH "  Input tidak valid: %s" RESET "\n", msg);
+}
+
+/*
+ * tanggal_valid()
+ * Mengecek format DD-MM-YYYY, pemisah '-', rentang bulan 1-12,
+ * jumlah hari sesuai bulan (termasuk tahun kabisat), dan tahun 1900-2026.
+ * Mengembalikan 1 jika valid, 0 jika tidak.
+ */
+static int tanggal_valid(const char *s) {
+    if (strlen(s) != 10) return 0;
+    for (int i = 0; i < 10; i++) {
+        if (i == 2 || i == 5) {
+            if (s[i] != '-') return 0;
+        } else if (!isdigit((unsigned char)s[i])) {
+            return 0;
+        }
+    }
+    int d = atoi(s), m = atoi(s + 3), y = atoi(s + 6);
+    if (y < 1900 || y > 2026) return 0;
+    if (m < 1 || m > 12) return 0;
+
+    int hari[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int maks = hari[m - 1];
+    if (m == 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0))
+        maks = 29;
+    return d >= 1 && d <= maks;
+}
+
+/*
+ * semua_digit()
+ * Mengecek apakah s hanya berisi angka dengan panjang antara min dan max.
+ * Mengembalikan 1 jika valid, 0 jika tidak.
+ */
+static int semua_digit(const char *s, int min, int max) {
+    int n = (int)strlen(s);
+    if (n < min || n > max) return 0;
+    for (int i = 0; i < n; i++)
+        if (!isdigit((unsigned char)s[i])) return 0;
+    return 1;
+}
+
+/*
+ * kota_valid()
+ * Kota tidak boleh kosong dan hanya boleh berisi huruf, spasi, titik, atau tanda hubung.
+ */
+static int kota_valid(const char *s) {
+    if (s[0] == '\0') return 0;
+    for (int i = 0; s[i]; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (!isalpha(c) && c != ' ' && c != '.' && c != '-') return 0;
+    }
+    return 1;
+}
+
+/*
+ * baca_tanggal()
+ * Meminta tanggal lahir format DD-MM-YYYY. Jika salah, peringatan merah muncul
+ * dan prompt yang sama diulang.
+ * Tampilan:
+ *   Tanggal lahir (DD-MM-YYYY): 31-02-2005
+ *     Input tidak valid: format DD-MM-YYYY, tanggal harus ada (contoh 15-08-2005).
+ *   Tanggal lahir (DD-MM-YYYY):
+ */
+static void baca_tanggal(char *buf, size_t n) {
+    for (;;) {
+        printf("Tanggal lahir (DD-MM-YYYY): ");
+        baca_baris(buf, n);
+        if (tanggal_valid(buf)) return;
+        peringatan("format DD-MM-YYYY, tanggal harus ada (contoh 15-08-2005).");
+    }
+}
+
+/*
+ * baca_telepon()
+ * Meminta nomor telepon: hanya angka, 9 sampai 15 digit.
+ * Jika salah, peringatan merah muncul dan prompt diulang.
+ */
+static void baca_telepon(char *buf, size_t n) {
+    for (;;) {
+        printf("No. telepon: ");
+        baca_baris(buf, n);
+        if (semua_digit(buf, 9, 15)) return;
+        peringatan("nomor telepon hanya boleh angka, 9 sampai 15 digit.");
+    }
+}
+
+/*
+ * baca_kota()
+ * Meminta kota asal. Jika kosong atau berisi karakter tidak wajar,
+ * peringatan merah muncul dan prompt diulang.
+ */
+static void baca_kota(char *buf, size_t n) {
+    for (;;) {
+        printf("Kota asal: ");
+        baca_baris(buf, n);
+        if (kota_valid(buf)) return;
+        peringatan("kota tidak boleh kosong dan hanya berisi huruf.");
+    }
+}
+
+/*
+ * baca_nim()
+ * Menanyakan apakah responden mahasiswa Binus.
+ *   - Ya  : NIM wajib diisi, 10 digit.
+ *   - Tidak: NIM opsional; Enter untuk melewati. Jika diisi, harus 10 digit.
+ * Jika salah, peringatan merah muncul dan prompt diulang.
+ * Tampilan:
+ *   Apakah Anda mahasiswa Binus? (y/n): y
+ *   NIM Binus (10 digit): 2501234567
+ */
+static void baca_nim(char *buf, size_t n) {
+    char jawab[8];
+    int wajib;
+
+    for (;;) {
+        printf("Apakah Anda mahasiswa Binus? (y/n): ");
+        baca_baris(jawab, sizeof jawab);
+        if (jawab[0] == 'y' || jawab[0] == 'Y') { wajib = 1; break; }
+        if (jawab[0] == 'n' || jawab[0] == 'N') { wajib = 0; break; }
+        peringatan("ketik y atau n.");
+    }
+
+    for (;;) {
+        if (wajib) printf("NIM Binus (10 digit): ");
+        else       printf("NIM (opsional, Enter untuk melewati): ");
+        baca_baris(buf, n);
+
+        if (!wajib && buf[0] == '\0') return;          /* dilewati */
+        if (semua_digit(buf, 10, 10)) return;
+        peringatan(wajib ? "NIM wajib diisi, 10 digit angka."
+                         : "NIM harus 10 digit angka, atau Enter untuk melewati.");
+    }
+}
+
 static void tambah_responden(void) {
     Responden r;
     char nama[NAMA_LEN];
@@ -356,7 +518,17 @@ static void tambah_responden(void) {
     memset(&r, 0, sizeof r);
     r.id = max_id() + 1;
     strcpy(r.nama, nama);
+        strcpy(r.owner, user_aktif);
 
+    /* Data diri */
+    putchar('\n');
+    baca_tanggal(r.tgl_lahir, sizeof r.tgl_lahir);
+    baca_telepon(r.telepon, sizeof r.telepon);
+    baca_nim(r.nim, sizeof r.nim);
+    r.umur = baca_int("Umur: ", 1, 120);
+    baca_kota(r.kota, sizeof r.kota);
+
+    /* Kuesioner */
     if (!isi_jawaban(&r)) {
         printf("\nPengisian dibatalkan. Data tidak disimpan.\n");
         jeda();
@@ -370,7 +542,6 @@ static void tambah_responden(void) {
 
     halaman_selesai(idx, ok);
 }
-
 /* ---------- READ: menampilkan data ---------- */
 
 static void tampilkan_detail(const Responden *r) {
@@ -555,7 +726,7 @@ static void hapus_data(void) {
     jeda();
 }
 
-/* ---------- MENU UTAMA ---------- */
+/* ----------  UTAMA ---------- */
 
 static void tampilkan_menu(void) {
     bersihkan_layar();
@@ -572,10 +743,9 @@ static void tampilkan_menu(void) {
     cetak_tengah("6. Ubah data                 (Update)");
     cetak_tengah("7. Hapus data                (Delete)");
     cetak_tengah("8. Lihat daftar 26 pertanyaan");
-    cetak_tengah("0. Keluar");
+    cetak_tengah("0. Logout");
     putchar('\n');
 }
-
 #ifdef _WIN32
 #ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
 #define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
@@ -590,9 +760,222 @@ static void aktifkan_warna(void) {
 #endif
 }
 
-int main(void) {
-    muat_file();   /* membaca data tersimpan dari file */
+/* ---------- AKUN & LOGIN ---------- */
 
+/*
+ * muat_akun()
+ * Membaca daftar akun pengisi dari file NAMA_FILE_AKUN saat program dimulai.
+ * Tampilan: tidak ada output.
+ */
+static void muat_akun(void) {
+    FILE *f = fopen(NAMA_FILE_AKUN, "rb");
+    int n = 0;
+    if (!f) return;
+    if (fread(&n, sizeof n, 1, f) == 1 && n >= 0 && n <= MAX_AKUN)
+        jml_akun = (int)fread(akun, sizeof(Akun), (size_t)n, f);
+    fclose(f);
+}
+
+/*
+ * simpan_akun()
+ * Menulis seluruh akun pengisi ke file NAMA_FILE_AKUN dalam format biner.
+ * Tampilan: tidak ada output.
+ */
+static int simpan_akun(void) {
+    FILE *f = fopen(NAMA_FILE_AKUN, "wb");
+    if (!f) return 0;
+    fwrite(&jml_akun, sizeof jml_akun, 1, f);
+    fwrite(akun, sizeof(Akun), (size_t)jml_akun, f);
+    fclose(f);
+    return 1;
+}
+
+/*
+ * cari_akun()
+ * Mencari index akun berdasarkan username.
+ * Mengembalikan index, atau -1 jika tidak ditemukan.
+ */
+static int cari_akun(const char *u) {
+    for (int i = 0; i < jml_akun; i++)
+        if (strcmp(akun[i].username, u) == 0) return i;
+    return -1;
+}
+
+/*
+ * username_valid()
+ * Username tidak boleh kosong, terlalu panjang, atau mengandung spasi.
+ * Mengembalikan 1 jika valid, 0 jika tidak.
+ */
+static int username_valid(const char *u) {
+    if (u[0] == '\0' || strlen(u) >= NAMA_LEN) return 0;
+    for (int i = 0; u[i]; i++)
+        if (u[i] == ' ') return 0;
+    return 1;
+}
+
+/*
+ * buat_akun()
+ * Membuat akun pengisi baru lalu menyimpannya ke file.
+ * Tampilan: tidak ada output.
+ */
+static void buat_akun(const char *u, const char *p) {
+    if (jml_akun >= MAX_AKUN) return;
+    strcpy(akun[jml_akun].username, u);
+    strcpy(akun[jml_akun].password, p);
+    jml_akun++;
+    simpan_akun();
+}
+
+/*
+ * halaman_login()
+ * Halaman login dengan satu form (Username dan Password) untuk semua pengguna.
+ * Mengembalikan 0 jika keluar, 1 jika pengisi kuesioner, 2 jika admin.
+ * Tampilan:
+ *   =====================================
+ *      SKALA WELAS DIRI (SELF-COMPASSION)
+ *   =====================================
+ *   Username (ketik 0 untuk keluar):
+ *   Password:
+ * Jika salah, pesan merah muncul di atas form.
+ */
+static int halaman_login(void) {
+    char u[NAMA_LEN], p[16], j[8], info[128] = "";
+    for (;;) {
+        bersihkan_layar();
+        spasi_atas(10);
+        cetak_tengah("=====================================");
+        cetak_tengah("   SKALA WELAS DIRI (SELF-COMPASSION)");
+        cetak_tengah("=====================================");
+        putchar('\n');
+        if (info[0] != '\0') printf(MERAH "  %s" RESET "\n\n", info);
+        info[0] = '\0';
+
+        printf("Username (ketik 0 untuk keluar): ");
+        baca_baris(u, sizeof u);
+        if (strcmp(u, "0") == 0) return 0;
+        printf("Password: ");
+        baca_baris(p, sizeof p);
+
+        if (!username_valid(u)) {
+            snprintf(info, sizeof info, "Username tidak boleh kosong atau mengandung spasi.");
+            continue;
+        }
+
+        if (strcmp(u, USER_ADMIN) == 0) {
+            if (strcmp(p, PASS_ADMIN) == 0) { strcpy(user_aktif, u); return 2; }
+            snprintf(info, sizeof info, "Username atau password salah.");
+            continue;
+        }
+
+        int idx = cari_akun(u);
+        if (idx >= 0) {
+            if (strcmp(akun[idx].password, p) == 0) { strcpy(user_aktif, u); return 1; }
+            snprintf(info, sizeof info, "Username atau password salah.");
+            continue;
+        }
+
+        /* Username belum terdaftar: tawarkan membuat akun baru */
+        printf("Username belum terdaftar. Buat akun baru? (y/n): ");
+        baca_baris(j, sizeof j);
+        if (j[0] != 'y' && j[0] != 'Y') {
+            snprintf(info, sizeof info, "Silakan coba lagi.");
+            continue;
+        }
+        if (strlen(p) != PASS_LEN) {
+            snprintf(info, sizeof info, "Password harus tepat %d karakter.", PASS_LEN);
+            continue;
+        }
+        buat_akun(u, p);
+        strcpy(user_aktif, u);
+        return 1;
+    }
+}
+
+/*
+ * lihat_hasil_saya()
+ * Menampilkan tabel hasil kuesioner milik pengguna yang sedang login.
+ * Tampilan: tabel hasil pribadi, atau pesan jika belum pernah mengisi.
+ */
+static void lihat_hasil_saya(void) {
+    static Responden salinan[MAX_RESPONDEN];
+    int n = 0;
+    for (int i = 0; i < jml; i++)
+        if (strcmp(db[i].owner, user_aktif) == 0) salinan[n++] = db[i];
+
+    bersihkan_layar();
+    if (n == 0) {
+        spasi_atas(3);
+        cetak_tengah("Anda belum mengisi kuesioner.");
+    } else {
+        spasi_atas(n + 6 > TINGGI_LAYAR ? 2 : n + 6);
+        cetak_tengah("== HASIL SAYA ==");
+        putchar('\n');
+        tampilkan_tabel(salinan, n);
+    }
+    jeda();
+}
+
+/*
+ * lihat_detail_saya()
+ * Menampilkan detail satu hasil berdasarkan ID, hanya jika hasil itu milik pengguna.
+ * Tampilan: detail hasil, atau pesan "tidak ditemukan".
+ */
+static void lihat_detail_saya(void) {
+    int id = baca_int("Masukkan ID hasil Anda: ", 1, 999999);
+    Responden *p = cari_id(id);
+    if (!p || strcmp(p->owner, user_aktif) != 0)
+        printf("Hasil dengan ID %d tidak ditemukan.\n", id);
+    else
+        tampilkan_detail(p);
+    jeda();
+}
+
+/*
+ * menu_user()
+ * Menu untuk pengisi kuesioner. Hanya berisi fitur yang diizinkan.
+ * Pilihan 0 (Logout) kembali ke halaman login.
+ * Tampilan:
+ *   == MENU PENGISI KUESIONER ==
+ *   Login sebagai: budi01
+ *   1. Isi kuesioner baru
+ *   2. Lihat hasil saya
+ *   3. Lihat detail hasil saya
+ *   4. Lihat daftar 26 pertanyaan
+ *   0. Logout
+ */
+static void menu_user(void) {
+    for (;;) {
+        char info[80];
+        bersihkan_layar();
+        spasi_atas(12);
+        cetak_tengah("== MENU PENGISI KUESIONER ==");
+        snprintf(info, sizeof info, "Login sebagai: %s", user_aktif);
+        cetak_tengah(info);
+        putchar('\n');
+        cetak_tengah("1. Isi kuesioner baru");
+        cetak_tengah("2. Lihat hasil saya");
+        cetak_tengah("3. Lihat detail hasil saya");
+        cetak_tengah("4. Lihat daftar 26 pertanyaan");
+        cetak_tengah("0. Logout");
+        putchar('\n');
+
+        int pilih = baca_int("Pilihan: ", 0, 4);
+        switch (pilih) {
+            case 1: tambah_responden();  break;
+            case 2: lihat_hasil_saya();  break;
+            case 3: lihat_detail_saya(); break;
+            case 4: lihat_pertanyaan();  break;
+            case 0: return;
+        }
+    }
+}
+
+/*
+ * menu_admin()
+ * Menjalankan menu utama lengkap untuk admin sampai memilih 0 (Logout).
+ * Tampilan: menu utama admin (tampilkan_menu) yang berulang.
+ */
+static void menu_admin(void) {
     for (;;) {
         tampilkan_menu();
         int pilih = baca_int("Pilihan: ", 0, 8);
@@ -605,10 +988,33 @@ int main(void) {
             case 6: ubah_data();        break;
             case 7: hapus_data();       break;
             case 8: lihat_pertanyaan(); break;
-            case 0:
-                simpan_file();
-                printf("Terima kasih telah mengisi kuesioner.\n");
-                return 0;
+            case 0: return;
         }
     }
 }
+
+/*
+ * main()
+ * Memuat data, lalu menampilkan halaman login. Setelah login berhasil,
+ * admin masuk ke menu_admin() dan pengisi ke menu_user(). Logout kembali
+ * ke halaman login. Pilihan 0 di halaman login menutup program.
+ */
+int main(void) {
+    aktifkan_warna();
+    muat_file();
+    muat_akun();
+
+    for (;;) {
+        int peran = halaman_login();
+        if (peran == 0) break;
+        if (peran == 2) menu_admin();
+        else            menu_user();
+        user_aktif[0] = '\0';
+    }
+
+    simpan_file();
+    simpan_akun();
+    printf("Terima kasih telah mengisi kuesioner.\n");
+    return 0;
+}
+
