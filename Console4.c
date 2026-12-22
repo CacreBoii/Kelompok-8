@@ -11,8 +11,8 @@
 #define MAX_RESPONDEN  200
 #define NAMA_LEN       50
 #define TEKS_LEN       200
-static int LEBAR = 80;         
-static int TINGGI_LAYAR = 25;  
+static int LEBAR = 80;         /* lebar konsol, diisi otomatis */
+static int TINGGI_LAYAR = 25;  /* tinggi konsol, diisi otomatis */
 #define NAMA_FILE      "data_welas_diri.dat"
 #define MERAH "\033[1;31m"
 #define RESET "\033[0m"
@@ -20,7 +20,7 @@ static int TINGGI_LAYAR = 25;
 /* Indeks subskala */
 enum { KASIH, HAKIM, KEMANUSIAAN, ISOLASI, KEWAWASAN, OVERIDENT };
 
-
+/* Subskala negatif: skor butirnya dibalik (6 - x) saat menghitung total */
 #define NEGATIF(s) ((s) == HAKIM || (s) == ISOLASI || (s) == OVERIDENT)
 
 static const char *NAMA_SUBSKALA[JML_SUBSKALA] = {
@@ -40,6 +40,7 @@ static const char *LABEL_SKALA[6] = {
     "Sering",
     "Hampir Selalu"
 };
+
 /* ---------- STRUCT ---------- */
 
 typedef struct {
@@ -55,7 +56,7 @@ typedef struct {
     double skor_total;                
 } Responden;
 
-/* Bank 26 pertanyaan (array of struct)*/
+/* Bank 26 pertanyaan (array of struct), sesuai urutan file */
 static const Pertanyaan bank[JML_SOAL] = {
     { "Saya tidak menerima dan menghakimi kelemahan dan kekurangan saya", HAKIM },
     { "Ketika saya sedang terpuruk, saya cenderung terobsesi dan terus terpaku pada segala hal yang salah", OVERIDENT },
@@ -136,7 +137,7 @@ static int baca_int(const char *prompt, int min, int max) {
     }
 }
 
- /* Membaca jawaban 0-5. Jika salah, pesan merah muncul di baris bawah
+/* Membaca jawaban 0-5. Jika salah, pesan merah muncul di baris bawah
    dan kursor kembali ke baris "Jawaban:" yang sama tanpa menulis ulang soal. */
 static int baca_jawaban(int min, int max) {
     char buf[64];
@@ -156,7 +157,6 @@ static int baca_jawaban(int min, int max) {
         ada_error = 1;
     }
 }
-
 
 static void garis(char c) {
     for (int i = 0; i < LEBAR; i++) putchar(c);
@@ -185,8 +185,7 @@ static void jeda(void) {
         if (strcmp(b, "0") == 0) return;
         printf("Input tidak valid. Ketik 0 untuk kembali.\n");
     }
-} 
-
+}
 
 /* ---------- FILE PROCESSING ---------- */
 
@@ -309,6 +308,8 @@ static int isi_jawaban(Responden *r) {
     }
     return 1;
 }
+
+static void tampilkan_detail(const Responden *r);
 /* Halaman setelah kuesioner selesai: 1. Lihat hasil, 2. Exit */
 static void halaman_selesai(int idx, int ok) {
     char buf[128];
@@ -327,7 +328,7 @@ static void halaman_selesai(int idx, int ok) {
         putchar('\n');
 
         int pilih = baca_int("Pilihan: ", 1, 2);
-        if (pilih == 2) { simpan_file(); printf("Terima kasih telah mengisi kuesioner.\n"); exit(0); }
+        if (pilih == 2) return;
 
         tampilkan_detail(&db[idx]);   /* membersihkan layar dan menampilkan skor */
         jeda();                       /* ketik 0 untuk kembali ke halaman ini */
@@ -500,7 +501,38 @@ static void cari_data(void) {
             ketemu++;
         }
     }
-    
+    if (!ketemu) cetak_tengah("Tidak ada responden yang cocok.");
+    jeda();
+}
+
+/* ---------- UPDATE ---------- */
+
+static void ubah_data(void) {
+    int id = baca_int("ID responden yang akan diubah: ", 1, 999999);
+    Responden *p = cari_id(id);
+    if (!p) { printf("ID %d tidak ditemukan.\n", id); jeda(); return; }
+
+    printf("\n1. Ubah nama\n");
+    printf("2. Isi ulang seluruh jawaban\n");
+    printf("0. Batal\n");
+    int pilih = baca_int("Pilihan: ", 0, 2);
+
+    if (pilih == 1) {
+        printf("Nama baru: ");
+        baca_baris(p->nama, NAMA_LEN);
+        if (p->nama[0] == '\0') strcpy(p->nama, "(tanpa nama)");
+    } else if (pilih == 2) {
+        bersihkan_layar();
+        cetak_tengah("== ISI ULANG KUESIONER ==");
+        garis('-');
+        isi_jawaban(p);
+        hitung_skor(p);
+    } else {
+        return;
+    }
+    if (simpan_file()) printf("Data berhasil diperbarui.\n");
+    jeda();
+}
 
 /* ---------- DELETE ---------- */
 
@@ -523,7 +555,6 @@ static void hapus_data(void) {
     jeda();
 }
 
-   
 /* ---------- MENU UTAMA ---------- */
 
 static void tampilkan_menu(void) {
@@ -545,19 +576,9 @@ static void tampilkan_menu(void) {
     putchar('\n');
 }
 
- static void aktifkan_warna(void) {
-#ifdef _WIN32
-    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
-    DWORD mode;
-    if (GetConsoleMode(h, &mode))
-        SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
-#endif
-}
-    
 int main(void) {
-    aktifkan_warna();
-    muat_file();
-    /* ... sisanya tetap ... */
+    muat_file();   /* membaca data tersimpan dari file */
+
     for (;;) {
         tampilkan_menu();
         int pilih = baca_int("Pilihan: ", 0, 8);
@@ -577,5 +598,3 @@ int main(void) {
         }
     }
 }
-
-   
